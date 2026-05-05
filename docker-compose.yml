@@ -1,0 +1,65 @@
+services:
+  # MySQL Database Service (Docker 內部數據庫)
+  # 環節一：API 將默認連接到這個數據庫
+  mysql:
+    image: mysql:8.0
+    container_name: daovika-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-password}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-daovika_db}
+      MYSQL_USER: ${MYSQL_USER:-daovika_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-daovika_password}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    command: --default-authentication-plugin=mysql_native_password
+    healthcheck:
+      test: ["CMD", "mysqladmin" ,"ping", "-h", "localhost"]
+      timeout: 20s
+      retries: 10
+
+  # Backend API Service
+  backend:
+    image: magggg1/daovika-backend:V1.0
+    container_name: daovika-api
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - PORT=4000
+      - DB_TYPE=mysql
+      # 動態配置邏輯：
+      # 1. 如果 .env 裡沒填 (或填了 mysql)，就連上面的 mysql 容器 (環節一)
+      # 2. 如果 .env 裡填了外部 IP，就連外部數據庫 (環節二)
+      - PROD_DB_HOST=${PROD_DB_HOST:-mysql}
+      - PROD_DB_PORT=${PROD_DB_PORT:-3306}
+      - PROD_DB_USER=${PROD_DB_USER:-daovika_app}
+      - PROD_DB_PASSWORD=${PROD_DB_PASSWORD:-daovika_password}
+      - PROD_DB_NAME=${PROD_DB_NAME:-daovika_db}
+    depends_on:
+      mysql:
+        condition: service_healthy
+    expose:
+      - "4000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Frontend Web Service
+  frontend:
+    image: magggg1/daovika-frontend:V1.0
+    container_name: daovika-web
+    restart: unless-stopped
+    ports:
+      - "8081:80"
+    depends_on:
+      - backend
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  mysql_data:
